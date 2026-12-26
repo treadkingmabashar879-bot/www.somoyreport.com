@@ -1,0 +1,350 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Authenticated portal user with role-based access control.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "role": { "type": "string", "enum": ["super_admin", "editor", "news_manager", "author", "reporter", "reader"] },
+        "status": { "type": "string", "enum": ["active", "suspended"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "status", "createdAt", "updatedAt"]
+    },
+    "AdminInvite": {
+      "title": "AdminInvite",
+      "description": "Pre-authorized editorial staff invitation mapped by email.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "role": { "type": "string", "enum": ["super_admin", "editor", "news_manager", "author", "reporter"] },
+        "invitedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "role", "invitedBy", "createdAt"]
+    },
+    "Article": {
+      "title": "Article",
+      "description": "Bilingual news article with editorial workflow, SEO metadata, and media attribution.",
+      "type": "object",
+      "properties": {
+        "slug": { "type": "string", "minLength": 2, "maxLength": 160, "pattern": "^[a-z0-9\\-]+$" },
+        "headlineBn": { "type": "string", "maxLength": 300 },
+        "headlineEn": { "type": "string", "maxLength": 300 },
+        "subheadlineBn": { "type": "string", "maxLength": 400 },
+        "subheadlineEn": { "type": "string", "maxLength": 400 },
+        "summaryBn": { "type": "string", "maxLength": 1000 },
+        "summaryEn": { "type": "string", "maxLength": 1000 },
+        "contentBn": { "type": "string", "maxLength": 120000 },
+        "contentEn": { "type": "string", "maxLength": 120000 },
+        "featuredImage": { "type": "string", "maxLength": 1000 },
+        "imageCaption": { "type": "string", "maxLength": 400 },
+        "imageCredit": { "type": "string", "maxLength": 200 },
+        "categorySlug": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-z0-9\\-]+$" },
+        "subcategorySlug": { "type": "string", "maxLength": 80 },
+        "tags": { "type": "array" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "authorAvatar": { "type": "string", "maxLength": 500 },
+        "sourceAttribution": { "type": "string", "maxLength": 200 },
+        "language": { "type": "string", "enum": ["bn", "en", "both"] },
+        "seoTitle": { "type": "string", "maxLength": 180 },
+        "seoDescription": { "type": "string", "maxLength": 400 },
+        "seoKeywords": { "type": "string", "maxLength": 400 },
+        "isFeatured": { "type": "boolean" },
+        "isBreaking": { "type": "boolean" },
+        "homepagePlacement": { "type": "string", "enum": ["hero", "lead_side", "section", "standard"] },
+        "status": { "type": "string", "enum": ["draft", "pending_review", "scheduled", "published", "archived"] },
+        "workflowStage": { "type": "string", "enum": ["reporter", "desk_editor", "chief_editor", "published"] },
+        "readingTime": { "type": "number" },
+        "viewsCount": { "type": "number" },
+        "correctionNotice": { "type": "string", "maxLength": 600 },
+        "commentsEnabled": { "type": "boolean" },
+        "formatType": { "type": "string", "enum": ["article", "video", "gallery", "opinion"] },
+        "videoUrl": { "type": "string", "maxLength": 1000 },
+        "galleryImages": { "type": "array" },
+        "searchTokens": { "type": "array" },
+        "publishedYear": { "type": "number" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "publishedAt": { "type": "string", "format": "date-time" },
+        "scheduledAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["slug", "categorySlug", "authorId", "authorName", "language", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Dynamic navigation and editorial category.",
+      "type": "object",
+      "properties": {
+        "nameBn": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "nameEn": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "slug": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-z0-9\\-]+$" },
+        "descriptionBn": { "type": "string", "maxLength": 500 },
+        "descriptionEn": { "type": "string", "maxLength": 500 },
+        "parentId": { "type": "string", "maxLength": 128 },
+        "imageUrl": { "type": "string", "maxLength": 1000 },
+        "seoTitle": { "type": "string", "maxLength": 160 },
+        "seoDescription": { "type": "string", "maxLength": 320 },
+        "isVisible": { "type": "boolean" },
+        "inMainNav": { "type": "boolean" },
+        "order": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["nameBn", "nameEn", "slug", "isVisible", "inMainNav", "order", "createdAt", "updatedAt"]
+    },
+    "Tag": {
+      "title": "Tag",
+      "description": "Topic tag for news filtering and trending topics.",
+      "type": "object",
+      "properties": {
+        "nameBn": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "nameEn": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "slug": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-z0-9\\-]+$" },
+        "isTrending": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["nameBn", "nameEn", "slug", "isTrending", "createdAt"]
+    },
+    "Author": {
+      "title": "Author",
+      "description": "Public editorial author profile.",
+      "type": "object",
+      "properties": {
+        "nameBn": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "nameEn": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "slug": { "type": "string", "minLength": 1, "maxLength": 100, "pattern": "^[a-z0-9\\-]+$" },
+        "roleTitle": { "type": "string", "maxLength": 120 },
+        "bioBn": { "type": "string", "maxLength": 600 },
+        "bioEn": { "type": "string", "maxLength": 600 },
+        "avatarUrl": { "type": "string", "maxLength": 1000 },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["nameBn", "nameEn", "slug", "roleTitle", "isActive", "createdAt"]
+    },
+    "Media": {
+      "title": "Media",
+      "description": "Media library asset stored in Cloud Storage or registered asset path.",
+      "type": "object",
+      "properties": {
+        "url": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "storagePath": { "type": "string", "maxLength": 500 },
+        "type": { "type": "string", "enum": ["image", "video"] },
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "mimeType": { "type": "string", "maxLength": 100 },
+        "sizeBytes": { "type": "number" },
+        "altText": { "type": "string", "maxLength": 300 },
+        "caption": { "type": "string", "maxLength": 400 },
+        "copyrightCredit": { "type": "string", "maxLength": 200 },
+        "uploadedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["url", "type", "fileName", "uploadedBy", "createdAt"]
+    },
+    "MediaBlob": {
+      "title": "MediaBlob",
+      "description": "Persistent media binary manifest stored in Firestore so uploaded videos and images survive container rebuilds and updates.",
+      "type": "object",
+      "properties": {
+        "blobId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "mimeType": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "sizeBytes": { "type": "number" },
+        "chunkCount": { "type": "number" },
+        "status": { "type": "string", "enum": ["uploading", "ready"] },
+        "uploadedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["blobId", "fileName", "mimeType", "sizeBytes", "chunkCount", "status", "uploadedBy", "createdAt"]
+    },
+    "MediaBlobChunk": {
+      "title": "MediaBlobChunk",
+      "description": "Individual <=512KB binary chunk belonging to a MediaBlob document.",
+      "type": "object",
+      "properties": {
+        "index": { "type": "number" },
+        "dataBase64": { "type": "string", "minLength": 1, "maxLength": 750000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["index", "dataBase64", "createdAt"]
+    },
+    "Advertisement": {
+      "title": "Advertisement",
+      "description": "Configured advertising placement for AdSense, GAM, custom HTML, or banner.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "position": { "type": "string", "enum": ["header_banner", "homepage_top", "homepage_sidebar", "between_sections", "article_top", "article_middle", "article_bottom", "footer"] },
+        "provider": { "type": "string", "enum": ["adsense", "gam", "custom_html", "image_banner", "sponsored"] },
+        "codeOrUrl": { "type": "string", "maxLength": 10000 },
+        "targetUrl": { "type": "string", "maxLength": 1000 },
+        "altText": { "type": "string", "maxLength": 240 },
+        "isActive": { "type": "boolean" },
+        "impressions": { "type": "number" },
+        "clicks": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "position", "provider", "codeOrUrl", "isActive", "createdAt", "updatedAt"]
+    },
+    "Subscriber": {
+      "title": "Subscriber",
+      "description": "Newsletter subscriber record.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "language": { "type": "string", "enum": ["bn", "en"] },
+        "status": { "type": "string", "enum": ["active", "unsubscribed"] },
+        "unsubscribeToken": { "type": "string", "minLength": 8, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "language", "status", "unsubscribeToken", "createdAt"]
+    },
+    "Comment": {
+      "title": "Comment",
+      "description": "Moderated reader comment on a published article.",
+      "type": "object",
+      "properties": {
+        "articleId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "articleSlug": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "authorPhoto": { "type": "string", "maxLength": 500 },
+        "body": { "type": "string", "minLength": 2, "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["articleId", "articleSlug", "authorUid", "authorName", "body", "status", "createdAt"]
+    },
+    "PortalSettings": {
+      "title": "PortalSettings",
+      "description": "Global website configuration, brand identity, homepage section layout, and legal pages.",
+      "type": "object",
+      "properties": {
+        "brandNameBn": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "brandNameEn": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "taglineBn": { "type": "string", "maxLength": 240 },
+        "taglineEn": { "type": "string", "maxLength": 240 },
+        "logoUrl": { "type": "string", "maxLength": 1000 },
+        "faviconUrl": { "type": "string", "maxLength": 1000 },
+        "contactEmail": { "type": "string", "maxLength": 200 },
+        "contactPhone": { "type": "string", "maxLength": 60 },
+        "officeAddress": { "type": "string", "maxLength": 400 },
+        "socialLinks": { "type": "object" },
+        "defaultLanguage": { "type": "string", "enum": ["bn", "en"] },
+        "timezone": { "type": "string", "maxLength": 80 },
+        "dateFormat": { "type": "string", "maxLength": 40 },
+        "maintenanceMode": { "type": "boolean" },
+        "ga4MeasurementId": { "type": "string", "maxLength": 40 },
+        "seoTitleDefault": { "type": "string", "maxLength": 160 },
+        "seoDescriptionDefault": { "type": "string", "maxLength": 320 },
+        "homepageSections": { "type": "array" },
+        "legalPages": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["brandNameBn", "brandNameEn", "defaultLanguage", "maintenanceMode", "updatedAt"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Security login and editorial audit log entry.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorEmail": { "type": "string", "maxLength": 254 },
+        "actorRole": { "type": "string", "maxLength": 40 },
+        "action": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "targetType": { "type": "string", "maxLength": 60 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "details": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "actorEmail", "action", "createdAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "Editorial breaking push alert broadcast.",
+      "type": "object",
+      "properties": {
+        "titleBn": { "type": "string", "maxLength": 200 },
+        "titleEn": { "type": "string", "maxLength": 200 },
+        "bodyBn": { "type": "string", "maxLength": 400 },
+        "bodyEn": { "type": "string", "maxLength": 400 },
+        "articleSlug": { "type": "string", "maxLength": 160 },
+        "isActive": { "type": "boolean" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["isActive", "createdBy", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Authenticated user accounts and RBAC roles."
+    },
+    "/admin_invites/{inviteId}": {
+      "schema": { "$ref": "#/entities/AdminInvite" },
+      "description": "Super Admin managed staff role invitations."
+    },
+    "/articles/{articleId}": {
+      "schema": { "$ref": "#/entities/Article" },
+      "description": "Bilingual editorial articles, videos, photo galleries, and opinions."
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Dynamic navigation and topic categories."
+    },
+    "/tags/{tagId}": {
+      "schema": { "$ref": "#/entities/Tag" },
+      "description": "Article tags and trending topics."
+    },
+    "/authors/{authorId}": {
+      "schema": { "$ref": "#/entities/Author" },
+      "description": "Public editorial author and reporter profiles."
+    },
+    "/media/{mediaId}": {
+      "schema": { "$ref": "#/entities/Media" },
+      "description": "Uploaded image and video metadata."
+    },
+    "/media_blobs/{blobId}": {
+      "schema": { "$ref": "#/entities/MediaBlob" },
+      "description": "Persistent binary manifests for uploaded videos and images."
+    },
+    "/media_blobs/{blobId}/chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/MediaBlobChunk" },
+      "description": "Chunked binary payloads belonging to persistent media blobs."
+    },
+    "/advertisements/{adId}": {
+      "schema": { "$ref": "#/entities/Advertisement" },
+      "description": "Ad placements managed by administrators."
+    },
+    "/subscribers/{subscriberId}": {
+      "schema": { "$ref": "#/entities/Subscriber" },
+      "description": "Newsletter subscription records."
+    },
+    "/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/Comment" },
+      "description": "Reader comments requiring editorial moderation."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/PortalSettings" },
+      "description": "Portal-wide brand, SEO, layout, and legal page settings."
+    },
+    "/activity_logs/{logId}": {
+      "schema": { "$ref": "#/entities/ActivityLog" },
+      "description": "Audit trail of admin logins and editorial actions."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "Breaking news alert broadcasts."
+    }
+  }
+}

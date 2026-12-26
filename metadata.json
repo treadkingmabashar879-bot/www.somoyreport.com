@@ -1,0 +1,8 @@
+{
+  "name": "SOMOY REPORT",
+  "description": "Enterprise bilingual international news portal in Bengali and English with a real-time editorial CMS, workflow dashboard, SEO infrastructure, and Firebase integration.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
