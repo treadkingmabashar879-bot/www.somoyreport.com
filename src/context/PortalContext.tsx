@@ -113,12 +113,30 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const resolveFirebaseUserEmail = useCallback((firebaseUser: User | null | undefined): string => {
+    if (!firebaseUser) return '';
+    if (firebaseUser.email) return firebaseUser.email;
+    const fromProvider = firebaseUser.providerData?.find((p) => Boolean(p?.email))?.email;
+    return fromProvider || '';
+  }, []);
+
   const syncUserProfile = useCallback(async (firebaseUser: User) => {
     const userRef = doc(db, 'users', firebaseUser.uid);
-    const email = firebaseUser.email || '';
+    const email = resolveFirebaseUserEmail(firebaseUser);
     const isBootstrapAdmin =
       isBootstrappedSuperAdminEmail(email) &&
       firebaseUser.emailVerified;
+
+    if (isBootstrapAdmin) {
+      setPortalUser((prev) => ({
+        uid: firebaseUser.uid,
+        email,
+        displayName: firebaseUser.displayName || prev?.displayName || 'Super Admin',
+        photoURL: firebaseUser.photoURL || prev?.photoURL || '',
+        role: 'super_admin',
+        status: 'active',
+      }));
+    }
 
     try {
       const snap = await getDoc(userRef);
@@ -162,7 +180,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
       }
 
       // Check if email was invited as staff (only readable when matching verified email)
-      let assignedRole: UserRole = isBootstrapAdmin ? 'super_admin' : 'reader';
+      const assignedRole: UserRole = isBootstrapAdmin ? 'super_admin' : 'reader';
       const newUserDoc: Record<string, unknown> = {
         uid: firebaseUser.uid,
         email,
@@ -184,9 +202,13 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
         status: 'active',
       });
     } catch (error) {
+      if (isBootstrapAdmin) {
+        console.warn('Bootstrapped Super Admin profile sync deferred:', error);
+        return;
+      }
       handleFirestoreError(error, OperationType.WRITE, `users/${firebaseUser.uid}`);
     }
-  }, []);
+  }, [resolveFirebaseUserEmail]);
 
   const formatAuthError = useCallback((error: unknown): AuthErrorState => {
     const code =
@@ -330,8 +352,9 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const role = portalUser?.role;
+  const resolvedEmail = resolveFirebaseUserEmail(user);
   const isSuperAdmin =
-    Boolean(user?.emailVerified && isBootstrappedSuperAdminEmail(user.email)) ||
+    Boolean(user?.emailVerified && isBootstrappedSuperAdminEmail(resolvedEmail)) ||
     role === 'super_admin';
   const isAdmin = isSuperAdmin || role === 'editor' || role === 'news_manager';
   const isStaff = isAdmin || role === 'author' || role === 'reporter';
