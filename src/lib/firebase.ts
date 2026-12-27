@@ -18,7 +18,7 @@ function createDb(): Firestore {
       return initializeFirestore(
         app,
         {
-          experimentalForceLongPolling: true,
+          experimentalAutoDetectLongPolling: true,
           experimentalLongPollingOptions: { timeoutSeconds: 15 },
           localCache: memoryLocalCache(),
         },
@@ -100,6 +100,21 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
+async function verifyFirestoreRestReachable(): Promise<boolean> {
+  try {
+    const dbId = encodeURIComponent(firebaseConfig.firestoreDatabaseId || '(default)');
+    const projectId = encodeURIComponent(firebaseConfig.projectId);
+    const apiKey = encodeURIComponent(firebaseConfig.apiKey);
+    const resp = await fetch(
+      `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${dbId}/documents/settings/portal_config?key=${apiKey}`,
+      { method: 'GET', cache: 'no-store' }
+    );
+    return resp.status === 200 || resp.status === 403;
+  } catch {
+    return false;
+  }
+}
+
 let connectionTested = false;
 export async function testConnection(): Promise<void> {
   if (connectionTested) return;
@@ -107,13 +122,50 @@ export async function testConnection(): Promise<void> {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     return;
   }
+
+  const probe = () => getDocFromServer(doc(db, 'test', 'connection'));
+
   try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
+    await probe();
   } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
+    const msg = error instanceof Error ? error.message : String(error);
+    if (!msg.includes('the client is offline') && !msg.includes('unavailable')) {
+      return;
+    }
+
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return;
+    }
+
+    try {
+      await probe();
+    } catch (retryError) {
+      const retryMsg = retryError instanceof Error ? retryError.message : String(retryError);
+      if (retryMsg.includes('the client is offline')) {
+        const restOk = await verifyFirestoreRestReachable();
+        if (!restOk) {
+          console.error('Please check your Firebase configuration.');
+        }
+      }
     }
   }
 }
 
-testConnection();
+if (typeof window !== 'undefined') {
+  if (document.readyState === 'complete') {
+    setTimeout(() => {
+      void testConnection();
+    }, 300);
+  } else {
+    window.addEventListener(
+      'load',
+      () => {
+        setTimeout(() => {
+          void testConnection();
+        }, 300);
+      },
+      { once: true }
+    );
+  }
+}
