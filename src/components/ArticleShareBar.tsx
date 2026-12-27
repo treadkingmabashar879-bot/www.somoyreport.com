@@ -1,24 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, Copy, Mail, Share2 } from 'lucide-react';
 import { usePortal } from '../context/PortalContext';
+import { buildArticleShareUrl } from '../lib/publicUrl';
+
+export { buildArticleShareUrl };
 
 export interface ArticleShareBarProps {
   slug: string;
+  articleId?: string;
   headline: string;
   summary?: string;
   variant?: 'card' | 'minimal' | 'full' | 'inline';
   dark?: boolean;
   className?: string;
-}
-
-const CANONICAL_FALLBACK_ORIGIN = 'https://www.somoyreport.com';
-
-export function buildArticleShareUrl(slug: string): string {
-  const cleanSlug = slug.replace(/^\/+/, '');
-  if (typeof window !== 'undefined' && window.location?.origin) {
-    return `${window.location.origin}/article/${cleanSlug}`;
-  }
-  return `${CANONICAL_FALLBACK_ORIGIN}/article/${cleanSlug}`;
 }
 
 function FacebookGlyph({ className = 'w-3.5 h-3.5' }: { className?: string }) {
@@ -91,6 +85,7 @@ async function copyUrlToClipboard(url: string): Promise<boolean> {
 
 export function ArticleShareBar({
   slug,
+  articleId,
   headline,
   summary,
   variant = 'card',
@@ -120,7 +115,7 @@ export function ArticleShareBar({
     };
   }, [menuOpen]);
 
-  const rawUrl = buildArticleShareUrl(slug);
+  const rawUrl = buildArticleShareUrl(slug, articleId);
   const encodedUrl = encodeURIComponent(rawUrl);
   const encodedHeadline = encodeURIComponent(headline);
   const whatsappText = encodeURIComponent(`${headline}\n${rawUrl}`);

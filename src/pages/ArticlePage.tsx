@@ -3,6 +3,7 @@ import {
   addDoc,
   collection,
   doc,
+  getDoc,
   getDocs,
   increment,
   limit,
@@ -28,6 +29,7 @@ import { useAutoPauseOutOfView } from '../hooks/useAutoPauseOutOfView';
 import {
   cacheArticlesToArchive,
   getAllLocalArchivedArticles,
+  getLocalArchivedArticleById,
   getLocalArchivedArticleBySlug,
 } from '../lib/evergreenArchive';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
@@ -41,16 +43,18 @@ import {
   UI_COPY,
 } from '../lib/i18n';
 import { hydrateMediaBlobToObjectUrl, useResolvedMediaSrc } from '../lib/mediaBlobResolver';
+import { buildArticleSharePath, pickArticleSocialImage, resolvePublicOrigin } from '../lib/publicUrl';
 import { isSafeUrl, sanitizeHtml } from '../lib/sanitize';
 import { classifyVideoSource } from '../lib/videoUtils';
 import type { Article, CommentItem } from '../types/news';
 
 interface ArticlePageProps {
-  slug: string;
+  slug?: string;
+  articleId?: string;
   onNavigate: (path: string) => void;
 }
 
-export function ArticlePage({ slug, onNavigate }: ArticlePageProps) {
+export function ArticlePage({ slug, articleId, onNavigate }: ArticlePageProps) {
   const { user, portalUser, signingIn, authError, isStaff, lang, settings, categories, signInWithGoogle } = usePortal();
   const t = UI_COPY[lang];
 
@@ -99,28 +103,52 @@ export function ArticlePage({ slug, onNavigate }: ArticlePageProps) {
     async function loadArticle() {
       setLoading(true);
       try {
-        // Only published articles are publicly readable; staff can preview via slug if needed
-        const q = isStaff
-          ? query(collection(db, 'articles'), where('slug', '==', slug), limit(1))
-          : query(
-              collection(db, 'articles'),
-              where('status', '==', 'published'),
-              where('slug', '==', slug),
-              limit(1)
-            );
-        const snap = await getDocs(q);
+        let art: Article | null = null;
+        const cleanId = (articleId || '').trim();
+        const cleanSlug = (slug || '').trim();
+
+        if (cleanId) {
+          const directSnap = await getDoc(doc(db, 'articles', cleanId)).catch(() => null);
+          if (directSnap?.exists()) {
+            const candidate: Article = {
+              id: directSnap.id,
+              ...(directSnap.data() as Omit<Article, 'id'>),
+            };
+            if (isStaff || candidate.status === 'published') {
+              art = candidate;
+            }
+          }
+        }
+
+        if (!art && (cleanSlug || cleanId)) {
+          const lookupSlug = cleanSlug || cleanId;
+          const q = isStaff
+            ? query(collection(db, 'articles'), where('slug', '==', lookupSlug), limit(1))
+            : query(
+                collection(db, 'articles'),
+                where('status', '==', 'published'),
+                where('slug', '==', lookupSlug),
+                limit(1)
+              );
+          const snap = await getDocs(q);
+          if (!snap.empty) {
+            const foundDoc = snap.docs[0];
+            art = { id: foundDoc.id, ...(foundDoc.data() as Omit<Article, 'id'>) };
+          }
+        }
+
         if (!active) return;
 
-        if (snap.empty) {
-          const localFallback = await getLocalArchivedArticleBySlug(slug);
+        if (!art) {
+          const localFallback =
+            (cleanId ? await getLocalArchivedArticleById(cleanId) : null) ||
+            (cleanSlug || cleanId ? await getLocalArchivedArticleBySlug(cleanSlug || cleanId) : null);
           if (!active) return;
           setArticle(localFallback);
           setLoading(false);
           return;
         }
 
-        const foundDoc = snap.docs[0];
-        const art: Article = { id: foundDoc.id, ...(foundDoc.data() as Omit<Article, 'id'>) };
         setArticle(art);
         if (art.status === 'published') {
           void cacheArticlesToArchive([art], { syncServerMirror: true });
@@ -186,7 +214,11 @@ export function ArticlePage({ slug, onNavigate }: ArticlePageProps) {
           setComments(commSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<CommentItem, 'id'>) })));
         }
       } catch (error) {
-        const localFallback = await getLocalArchivedArticleBySlug(slug);
+        const cleanId = (articleId || '').trim();
+        const cleanSlug = (slug || '').trim();
+        const localFallback =
+          (cleanId ? await getLocalArchivedArticleById(cleanId) : null) ||
+          (cleanSlug || cleanId ? await getLocalArchivedArticleBySlug(cleanSlug || cleanId) : null);
         if (!active) return;
         if (localFallback) {
           setArticle(localFallback);
@@ -195,7 +227,7 @@ export function ArticlePage({ slug, onNavigate }: ArticlePageProps) {
           setPopular(allLocal.filter((a) => a.id !== localFallback.id).slice(0, 5));
         } else {
           try {
-            handleFirestoreError(error, OperationType.GET, `articles/${slug}`);
+            handleFirestoreError(error, OperationType.GET, `articles/${cleanId || cleanSlug}`);
           } catch (err) {
             console.error(err);
           }
@@ -208,7 +240,7 @@ export function ArticlePage({ slug, onNavigate }: ArticlePageProps) {
     return () => {
       active = false;
     };
-  }, [slug, isStaff, user]);
+  }, [slug, articleId, isStaff, user]);
 
   const headline = article ? getArticleHeadline(article, lang) : '';
   const subheadline = article ? getArticleSubheadline(article, lang) : '';
@@ -327,12 +359,15 @@ export function ArticlePage({ slug, onNavigate }: ArticlePageProps) {
     );
   }
 
+  const publicOrigin = resolvePublicOrigin();
+  const socialImage = pickArticleSocialImage(article);
+
   const newsArticleJsonLd = {
     '@context': 'https://schema.org',
     '@type': 'NewsArticle',
     headline: article.seoTitle || headline,
     description: article.seoDescription || summary,
-    image: article.featuredImage ? [article.featuredImage] : undefined,
+    image: socialImage ? [socialImage] : undefined,
     datePublished: article.publishedAt && 'toDate' in article.publishedAt ? article.publishedAt.toDate().toISOString() : undefined,
     dateModified: article.updatedAt && 'toDate' in article.updatedAt ? article.updatedAt.toDate().toISOString() : undefined,
     author: [{ '@type': 'Person', name: article.authorName }],
@@ -342,12 +377,12 @@ export function ArticlePage({ slug, onNavigate }: ArticlePageProps) {
     '@context': 'https://schema.org',
     '@type': 'BreadcrumbList',
     itemListElement: [
-      { '@type': 'ListItem', position: 1, name: t.home, item: `${window.location.origin}/` },
+      { '@type': 'ListItem', position: 1, name: t.home, item: `${publicOrigin}/` },
       {
         '@type': 'ListItem',
         position: 2,
         name: categoryName,
-        item: `${window.location.origin}/category/${article.categorySlug}`,
+        item: `${publicOrigin}/category/${article.categorySlug}`,
       },
       { '@type': 'ListItem', position: 3, name: headline },
     ],
@@ -359,8 +394,8 @@ export function ArticlePage({ slug, onNavigate }: ArticlePageProps) {
         title={article.seoTitle || headline}
         description={article.seoDescription || summary}
         keywords={article.seoKeywords}
-        image={article.featuredImage}
-        canonicalPath={`/article/${article.slug}`}
+        image={socialImage}
+        canonicalPath={buildArticleSharePath(article.slug, article.id)}
         type="article"
         noIndex={article.status !== 'published'}
         authorName={article.authorName}
@@ -459,6 +494,7 @@ export function ArticlePage({ slug, onNavigate }: ArticlePageProps) {
               <div className="flex flex-wrap items-center gap-2 no-print">
                 <ArticleShareBar
                   slug={article.slug}
+                  articleId={article.id}
                   headline={headline}
                   summary={summary}
                   variant="inline"
@@ -629,6 +665,7 @@ export function ArticlePage({ slug, onNavigate }: ArticlePageProps) {
             {/* Bottom Article Social Share Bar */}
             <ArticleShareBar
               slug={article.slug}
+              articleId={article.id}
               headline={headline}
               summary={summary}
               variant="full"
@@ -773,6 +810,7 @@ export function ArticlePage({ slug, onNavigate }: ArticlePageProps) {
                       </button>
                       <ArticleShareBar
                         slug={item.slug}
+                        articleId={item.id}
                         headline={getArticleHeadline(item, lang)}
                         variant="minimal"
                       />

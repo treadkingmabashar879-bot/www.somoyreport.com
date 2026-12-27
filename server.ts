@@ -14,8 +14,23 @@ const CURRENT_DIR =
   typeof __dirname !== 'undefined' && __dirname
     ? __dirname
     : path.dirname(fileURLToPath(import.meta.url));
-const APP_ROOT =
-  path.basename(CURRENT_DIR) === 'dist' ? path.resolve(CURRENT_DIR, '..') : CURRENT_DIR;
+const APP_ROOT = (() => {
+  const candidates = [
+    path.basename(CURRENT_DIR) === 'dist' ? path.resolve(CURRENT_DIR, '..') : CURRENT_DIR,
+    process.cwd(),
+    path.resolve(CURRENT_DIR, '..'),
+    CURRENT_DIR,
+  ];
+  for (const dir of candidates) {
+    if (
+      fs.existsSync(path.join(dir, 'dist', 'index.html')) ||
+      fs.existsSync(path.join(dir, 'index.html'))
+    ) {
+      return dir;
+    }
+  }
+  return candidates[0];
+})();
 
 const app = express();
 app.set('trust proxy', true);
@@ -316,6 +331,11 @@ interface ArchivedNewsEntry {
   headlineEn?: string;
   summaryBn?: string;
   summaryEn?: string;
+  seoTitle?: string;
+  seoDescription?: string;
+  featuredImage?: string;
+  galleryImages?: string[];
+  videoUrl?: string;
   authorName?: string;
   tags?: string[];
   searchTokens?: string[];
@@ -395,12 +415,14 @@ app.get('/api/archive/articles', (req, res) => {
   const category = String(req.query.category || '').trim().toLowerCase();
   const tag = String(req.query.tag || '').trim().toLowerCase();
   const slug = String(req.query.slug || '').trim().toLowerCase();
+  const id = String(req.query.id || '').trim();
   const year = Number(req.query.year || 0);
   const maxLimit = Math.min(Math.max(Number(req.query.limit || 100), 1), 1000);
 
   const items = Array.from(map.values())
     .filter((art) => {
       if (art.status && art.status !== 'published') return false;
+      if (id && String(art.id || '') !== id) return false;
       if (slug && String(art.slug || '').toLowerCase() !== slug) return false;
       if (category && category !== 'all' && String(art.categorySlug || '').toLowerCase() !== category) {
         return false;
@@ -1262,15 +1284,17 @@ async function runScheduledAiBatchIfDue() {
 }
 
 // Run initial AI batch 5s after boot if never completed yet, then check every 5 minutes for 24h schedule
-setTimeout(() => {
-  if (!aiState.config.lastRunAt && aiState.pendingDrafts.length === 0) {
-    runScheduledAiBatchIfDue().catch(() => {});
-  }
-}, 5000);
+if (!process.env.VERCEL) {
+  setTimeout(() => {
+    if (!aiState.config.lastRunAt && aiState.pendingDrafts.length === 0) {
+      runScheduledAiBatchIfDue().catch(() => {});
+    }
+  }, 5000);
 
-setInterval(() => {
-  runScheduledAiBatchIfDue().catch(() => {});
-}, 5 * 60 * 1000);
+  setInterval(() => {
+    runScheduledAiBatchIfDue().catch(() => {});
+  }, 5 * 60 * 1000);
+}
 
 
 // Helper to fetch published articles from Firestore REST API (no Admin IAM needed for public published docs)
@@ -1337,28 +1361,391 @@ function escapeXml(str: string): string {
     .replace(/'/g, '&apos;');
 }
 
+function isInternalPreviewOriginHost(hostOrUrl: string): boolean {
+  const cleaned = (hostOrUrl || '')
+    .trim()
+    .replace(/^https?:\/\//i, '')
+    .split('/')[0]
+    .split(':')[0]
+    .toLowerCase();
+  if (!cleaned) return true;
+  return (
+    cleaned === 'localhost' ||
+    cleaned === '127.0.0.1' ||
+    cleaned === '[::1]' ||
+    cleaned.endsWith('.run.app') ||
+    cleaned.endsWith('.googleusercontent.com') ||
+    cleaned.endsWith('.aistudio.google.com')
+  );
+}
+
 function resolveBaseUrl(req: express.Request): string {
   const forwardedHost = (req.get('x-forwarded-host') || req.get('host') || '').trim();
-  if (
-    forwardedHost &&
-    !forwardedHost.startsWith('localhost') &&
-    !forwardedHost.startsWith('127.0.0.1') &&
-    !forwardedHost.endsWith('.run.app')
-  ) {
+  if (forwardedHost && !isInternalPreviewOriginHost(forwardedHost)) {
     const proto =
       (req.get('x-forwarded-proto') || req.protocol || 'https').split(',')[0].trim() || 'https';
     return `${proto}://${forwardedHost}`;
+  }
+  const explicitSite = (process.env.PUBLIC_SITE_URL || '').trim().replace(/\/+$/, '');
+  if (explicitSite && /^https?:\/\//i.test(explicitSite)) {
+    return explicitSite;
   }
   const configured = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
-  if (configured && configured !== 'MY_APP_URL') {
+  if (configured && configured !== 'MY_APP_URL' && !isInternalPreviewOriginHost(configured)) {
     return configured;
   }
-  if (forwardedHost) {
-    const proto =
-      (req.get('x-forwarded-proto') || req.protocol || 'https').split(',')[0].trim() || 'https';
-    return `${proto}://${forwardedHost}`;
-  }
   return CANONICAL_DEFAULT_ORIGIN;
+}
+
+const DEFAULT_OG_IMAGE_PATH = '/assets/aistudio/6a3f0c59-c29a-4275-bc3a-3e3343a50608_8fc8e80b.png';
+
+function extractYouTubeThumbServer(videoUrl?: string): string | null {
+  const raw = (videoUrl || '').trim();
+  if (!raw) return null;
+  const match = raw.match(
+    /(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/|live\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/i
+  );
+  return match ? `https://img.youtube.com/vi/${match[1]}/hqdefault.jpg` : null;
+}
+
+function resolvePublicAssetUrl(rawImage: string | undefined, baseUrl: string): string {
+  const trimmed = (rawImage || '').trim();
+  if (trimmed && !trimmed.startsWith('data:') && !trimmed.startsWith('blob:')) {
+    if (/^https?:\/\//i.test(trimmed)) return trimmed;
+    if (trimmed.startsWith('//')) return `https:${trimmed}`;
+    return `${baseUrl}${trimmed.startsWith('/') ? trimmed : `/${trimmed}`}`;
+  }
+  return `${baseUrl}${DEFAULT_OG_IMAGE_PATH}`;
+}
+
+function escapeHtmlAttr(str: string): string {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+interface SocialMetaPayload {
+  title: string;
+  description: string;
+  image: string;
+  url: string;
+  type: 'website' | 'article';
+  siteName: string;
+}
+
+interface FirestoreRestDoc {
+  name?: string;
+  fields?: Record<
+    string,
+    {
+      stringValue?: string;
+      arrayValue?: { values?: Array<{ stringValue?: string }> };
+    }
+  >;
+}
+
+function mapFirestoreDocToSocialArticle(docObj: FirestoreRestDoc): ArchivedNewsEntry | null {
+  const f = docObj.fields;
+  if (!f) return null;
+  const status = f.status?.stringValue || '';
+  if (status && status !== 'published') return null;
+  const docId = docObj.name ? docObj.name.split('/').pop() || '' : '';
+  const gallery = (f.galleryImages?.arrayValue?.values || [])
+    .map((v) => v.stringValue || '')
+    .filter(Boolean);
+  return {
+    id: docId,
+    slug: f.slug?.stringValue || '',
+    status,
+    headlineBn: f.headlineBn?.stringValue || '',
+    headlineEn: f.headlineEn?.stringValue || '',
+    summaryBn: f.summaryBn?.stringValue || '',
+    summaryEn: f.summaryEn?.stringValue || '',
+    seoTitle: f.seoTitle?.stringValue || '',
+    seoDescription: f.seoDescription?.stringValue || '',
+    featuredImage: f.featuredImage?.stringValue || '',
+    galleryImages: gallery,
+    videoUrl: f.videoUrl?.stringValue || '',
+  };
+}
+
+async function findPublishedArticleForMeta(params: {
+  articleId?: string;
+  slug?: string;
+}): Promise<ArchivedNewsEntry | null> {
+  const cleanId = (params.articleId || '').trim();
+  const cleanSlug = (params.slug || '').trim().toLowerCase();
+  if (!cleanId && !cleanSlug) return null;
+
+  const mirror = loadArchiveMirrorMap();
+  if (cleanId && mirror.has(cleanId)) {
+    const entry = mirror.get(cleanId)!;
+    if (!entry.status || entry.status === 'published') return entry;
+  }
+  if (cleanSlug) {
+    for (const art of mirror.values()) {
+      if ((art.slug || '').toLowerCase() === cleanSlug && (!art.status || art.status === 'published')) {
+        return art;
+      }
+    }
+  }
+
+  const projectId = firebaseConfig.projectId;
+  const dbId = firebaseConfig.firestoreDatabaseId || '(default)';
+  const keyParam = `key=${encodeURIComponent(firebaseConfig.apiKey)}`;
+
+  const fetchDocById = async (docId: string): Promise<ArchivedNewsEntry | null> => {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 3500);
+    try {
+      const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+        projectId
+      )}/databases/${encodeURIComponent(dbId)}/documents/articles/${encodeURIComponent(docId)}?${keyParam}`;
+      const resp = await fetch(url, { signal: controller.signal });
+      if (!resp.ok) return null;
+      const docJson = (await resp.json()) as FirestoreRestDoc;
+      return mapFirestoreDocToSocialArticle(docJson);
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timeout);
+    }
+  };
+
+  const fetchDocBySlug = async (slugValue: string): Promise<ArchivedNewsEntry | null> => {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 3500);
+    try {
+      const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+        projectId
+      )}/databases/${encodeURIComponent(dbId)}/documents:runQuery?${keyParam}`;
+      const resp = await fetch(url, {
+        method: 'POST',
+        signal: controller.signal,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          structuredQuery: {
+            from: [{ collectionId: 'articles' }],
+            where: {
+              compositeFilter: {
+                op: 'AND',
+                filters: [
+                  {
+                    fieldFilter: {
+                      field: { fieldPath: 'status' },
+                      op: 'EQUAL',
+                      value: { stringValue: 'published' },
+                    },
+                  },
+                  {
+                    fieldFilter: {
+                      field: { fieldPath: 'slug' },
+                      op: 'EQUAL',
+                      value: { stringValue: slugValue },
+                    },
+                  },
+                ],
+              },
+            },
+            limit: 1,
+          },
+        }),
+      });
+      if (!resp.ok) return null;
+      const rows = (await resp.json()) as Array<{ document?: FirestoreRestDoc }>;
+      const firstDoc = rows.find((r) => r.document)?.document;
+      return firstDoc ? mapFirestoreDocToSocialArticle(firstDoc) : null;
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timeout);
+    }
+  };
+
+  if (cleanId) {
+    const byId = await fetchDocById(cleanId);
+    if (byId) return byId;
+  }
+  if (cleanSlug || cleanId) {
+    return await fetchDocBySlug(cleanSlug || cleanId);
+  }
+  return null;
+}
+
+async function resolveRequestSocialMeta(req: express.Request): Promise<SocialMetaPayload> {
+  const baseUrl = resolveBaseUrl(req);
+  const reqPath = (req.path || '/').trim();
+  const qId = typeof req.query.n === 'string' ? req.query.n : typeof req.query.p === 'string' ? req.query.p : '';
+
+  let lookupId = '';
+  let lookupSlug = '';
+  if (reqPath.startsWith('/n/')) {
+    lookupId = decodeURIComponent(reqPath.slice(3).replace(/\/+$/, ''));
+  } else if (reqPath === '/' && qId.trim()) {
+    lookupId = qId.trim();
+  } else if (reqPath.startsWith('/article/')) {
+    lookupSlug = decodeURIComponent(reqPath.slice(9).replace(/\/+$/, ''));
+  }
+
+  const defaultMeta: SocialMetaPayload = {
+    siteName: 'SOMOY REPORT – সময় রিপোর্ট',
+    title: 'SOMOY REPORT – সময় রিপোর্ট | International Bilingual News Portal',
+    description:
+      'Independent international news portal delivering verified reporting from Bangladesh and around the world in Bengali and English.',
+    image: `${baseUrl}${DEFAULT_OG_IMAGE_PATH}`,
+    url: `${baseUrl}${reqPath === '/' ? '/' : reqPath}`,
+    type: 'website',
+  };
+
+  if (!lookupId && !lookupSlug) {
+    return defaultMeta;
+  }
+
+  const art = await findPublishedArticleForMeta({ articleId: lookupId, slug: lookupSlug });
+  if (!art) {
+    return defaultMeta;
+  }
+
+  const headline = String(art.headlineBn || art.headlineEn || art.seoTitle || defaultMeta.title).trim();
+  const summary = String(art.summaryBn || art.summaryEn || art.seoDescription || defaultMeta.description)
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 280);
+  const rawImg =
+    art.featuredImage ||
+    (Array.isArray(art.galleryImages) ? art.galleryImages[0] : '') ||
+    extractYouTubeThumbServer(art.videoUrl) ||
+    '';
+  const resolvedImage = resolvePublicAssetUrl(rawImg, baseUrl);
+  const sharePath = art.id
+    ? `/n/${encodeURIComponent(art.id)}`
+    : art.slug
+    ? `/article/${encodeURIComponent(art.slug)}`
+    : reqPath;
+
+  return {
+    siteName: defaultMeta.siteName,
+    title: `${headline} | SOMOY REPORT`,
+    description: summary || defaultMeta.description,
+    image: resolvedImage,
+    url: `${baseUrl}${sharePath}`,
+    type: 'article',
+  };
+}
+
+function inferOgImageMime(imageUrl: string): string {
+  const lower = imageUrl.toLowerCase().split('?')[0];
+  if (lower.endsWith('.png')) return 'image/png';
+  if (lower.endsWith('.webp')) return 'image/webp';
+  if (lower.endsWith('.gif')) return 'image/gif';
+  return 'image/jpeg';
+}
+
+function injectSocialMetaIntoHtml(html: string, meta: SocialMetaPayload): string {
+  const escTitle = escapeHtmlAttr(meta.title);
+  const escDesc = escapeHtmlAttr(meta.description);
+  const escImg = escapeHtmlAttr(meta.image);
+  const escUrl = escapeHtmlAttr(meta.url);
+  const escSite = escapeHtmlAttr(meta.siteName);
+  const escType = escapeHtmlAttr(meta.type);
+
+  const upsertTag = (
+    source: string,
+    pattern: RegExp,
+    replacement: string
+  ): string => {
+    if (pattern.test(source)) {
+      return source.replace(pattern, replacement);
+    }
+    return source.replace('</head>', `    ${replacement}\n  </head>`);
+  };
+
+  let out = html;
+  out = out.replace(/<title>[\s\S]*?<\/title>/i, `<title>${escTitle}</title>`);
+  out = upsertTag(
+    out,
+    /<meta\b[^>]*\bname=["']description["'][^>]*>/i,
+    `<meta name="description" content="${escDesc}" />`
+  );
+  out = upsertTag(
+    out,
+    /<meta\b[^>]*\bproperty=["']og:site_name["'][^>]*>/i,
+    `<meta property="og:site_name" content="${escSite}" />`
+  );
+  out = upsertTag(
+    out,
+    /<meta\b[^>]*\bproperty=["']og:type["'][^>]*>/i,
+    `<meta property="og:type" content="${escType}" />`
+  );
+  out = upsertTag(
+    out,
+    /<meta\b[^>]*\bproperty=["']og:title["'][^>]*>/i,
+    `<meta property="og:title" content="${escTitle}" />`
+  );
+  out = upsertTag(
+    out,
+    /<meta\b[^>]*\bproperty=["']og:description["'][^>]*>/i,
+    `<meta property="og:description" content="${escDesc}" />`
+  );
+  out = upsertTag(
+    out,
+    /<meta\b[^>]*\bproperty=["']og:url["'][^>]*>/i,
+    `<meta property="og:url" content="${escUrl}" />`
+  );
+  out = upsertTag(
+    out,
+    /<meta\b[^>]*\bproperty=["']og:image["'][^>]*>/i,
+    `<meta property="og:image" content="${escImg}" />`
+  );
+  out = upsertTag(
+    out,
+    /<meta\b[^>]*\bproperty=["']og:image:secure_url["'][^>]*>/i,
+    `<meta property="og:image:secure_url" content="${escImg}" />`
+  );
+  out = upsertTag(
+    out,
+    /<meta\b[^>]*\bproperty=["']og:image:type["'][^>]*>/i,
+    `<meta property="og:image:type" content="${inferOgImageMime(meta.image)}" />`
+  );
+  out = upsertTag(
+    out,
+    /<meta\b[^>]*\bproperty=["']og:image:width["'][^>]*>/i,
+    `<meta property="og:image:width" content="1200" />`
+  );
+  out = upsertTag(
+    out,
+    /<meta\b[^>]*\bproperty=["']og:image:height["'][^>]*>/i,
+    `<meta property="og:image:height" content="630" />`
+  );
+  out = upsertTag(
+    out,
+    /<meta\b[^>]*\bproperty=["']og:image:alt["'][^>]*>/i,
+    `<meta property="og:image:alt" content="${escTitle}" />`
+  );
+  out = upsertTag(
+    out,
+    /<link\b[^>]*\brel=["']canonical["'][^>]*>/i,
+    `<link rel="canonical" href="${escUrl}" />`
+  );
+  out = upsertTag(
+    out,
+    /<meta\b[^>]*\bname=["']twitter:title["'][^>]*>/i,
+    `<meta name="twitter:title" content="${escTitle}" />`
+  );
+  out = upsertTag(
+    out,
+    /<meta\b[^>]*\bname=["']twitter:description["'][^>]*>/i,
+    `<meta name="twitter:description" content="${escDesc}" />`
+  );
+  out = upsertTag(
+    out,
+    /<meta\b[^>]*\bname=["']twitter:image["'][^>]*>/i,
+    `<meta name="twitter:image" content="${escImg}" />`
+  );
+
+  return out;
 }
 
 app.get('/robots.txt', (req, res) => {
@@ -1431,6 +1818,134 @@ ${articles
   res.type('application/xml').send(xml);
 });
 
+function isHtmlPageRequest(req: express.Request): boolean {
+  if (req.method !== 'GET') return false;
+  const p = req.path || '/';
+  if (
+    p.startsWith('/api/') ||
+    p.startsWith('/uploads/') ||
+    p.startsWith('/src/') ||
+    p.startsWith('/@') ||
+    p.startsWith('/node_modules/') ||
+    p.startsWith('/assets/')
+  ) {
+    return false;
+  }
+  if (/\.[a-z0-9]{2,6}$/i.test(p)) return false;
+  const accept = String(req.get('accept') || '');
+  const ua = String(req.get('user-agent') || '');
+  return (
+    accept.includes('text/html') ||
+    /facebookexternalhit|Facebot|WhatsApp|Twitterbot|LinkedInBot|TelegramBot|Slackbot|Discordbot/i.test(ua)
+  );
+}
+
+let cachedProdIndexHtml: string | null = null;
+
+async function loadProdIndexHtml(distPath: string): Promise<string> {
+  if (cachedProdIndexHtml) return cachedProdIndexHtml;
+
+  const candidates = [
+    path.join(distPath, 'index.html'),
+    path.resolve(process.cwd(), 'dist', 'index.html'),
+    path.resolve(CURRENT_DIR, '..', 'dist', 'index.html'),
+    path.resolve(CURRENT_DIR, 'dist', 'index.html'),
+  ];
+
+  for (const filePath of candidates) {
+    try {
+      if (fs.existsSync(filePath)) {
+        cachedProdIndexHtml = fs.readFileSync(filePath, 'utf-8');
+        return cachedProdIndexHtml;
+      }
+    } catch {
+      // continue to next candidate
+    }
+  }
+
+  try {
+    const resp = await fetch(`${CANONICAL_DEFAULT_ORIGIN}/index.html`, {
+      headers: { Accept: 'text/html' },
+    });
+    if (resp.ok) {
+      const html = await resp.text();
+      if (html && html.includes('<div id="root">')) {
+        cachedProdIndexHtml = html;
+        return html;
+      }
+    }
+  } catch {
+    // ignore network fallback failure
+  }
+
+  return `<!doctype html>
+<html lang="bn">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SOMOY REPORT – সময় রিপোর্ট</title>
+    <meta name="description" content="Independent international news portal delivering verified reporting from Bangladesh and around the world in Bengali and English." />
+    <meta property="og:site_name" content="SOMOY REPORT – সময় রিপোর্ট" />
+    <meta property="og:title" content="SOMOY REPORT – সময় রিপোর্ট" />
+    <meta property="og:description" content="Independent international news portal delivering verified reporting from Bangladesh and around the world in Bengali and English." />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="${CANONICAL_DEFAULT_ORIGIN}/" />
+    <meta property="og:image" content="${CANONICAL_DEFAULT_ORIGIN}/assets/aistudio/6a3f0c59-c29a-4275-bc3a-3e3343a50608_8fc8e80b.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <link rel="canonical" href="${CANONICAL_DEFAULT_ORIGIN}/" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="SOMOY REPORT – সময় রিপোর্ট" />
+    <meta name="twitter:description" content="Independent international news portal delivering verified reporting from Bangladesh and around the world in Bengali and English." />
+    <meta name="twitter:image" content="${CANONICAL_DEFAULT_ORIGIN}/assets/aistudio/6a3f0c59-c29a-4275-bc3a-3e3343a50608_8fc8e80b.png" />
+  </head>
+  <body>
+    <div id="root"></div>
+  </body>
+</html>`;
+}
+
+function registerProductionSpaHandler(targetApp: express.Express) {
+  const distPath = path.resolve(APP_ROOT, 'dist');
+  if (fs.existsSync(distPath)) {
+    targetApp.use(
+      express.static(distPath, {
+        index: false,
+        maxAge: '7d',
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('sw.js') || filePath.endsWith('manifest.webmanifest')) {
+            res.setHeader('Cache-Control', 'no-cache');
+          }
+        },
+      })
+    );
+  }
+
+  targetApp.get('*', async (req, res) => {
+    try {
+      const [rawHtml, socialMeta] = await Promise.all([
+        loadProdIndexHtml(distPath),
+        resolveRequestSocialMeta(req),
+      ]);
+      const finalHtml = injectSocialMetaIntoHtml(rawHtml, socialMeta);
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache');
+      res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+      res.send(finalHtml);
+    } catch {
+      const indexFile = path.join(distPath, 'index.html');
+      if (fs.existsSync(indexFile)) {
+        res.setHeader('Cache-Control', 'no-cache');
+        res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+        res.sendFile(indexFile);
+      } else {
+        res.status(404).send('Build output not found.');
+      }
+    }
+  });
+}
+
 async function startServer() {
   const isProd = process.env.NODE_ENV === 'production';
   const httpServer = http.createServer(app);
@@ -1445,30 +1960,37 @@ async function startServer() {
       },
       appType: 'spa',
     });
-    app.use(vite.middlewares);
-  } else {
-    const distPath = path.resolve(APP_ROOT, 'dist');
-    app.use(
-      express.static(distPath, {
-        index: false,
-        maxAge: '7d',
-        setHeaders: (res, filePath) => {
-          if (filePath.endsWith('sw.js') || filePath.endsWith('manifest.webmanifest')) {
-            res.setHeader('Cache-Control', 'no-cache');
-          }
-        },
-      })
-    );
-    app.get('*', (_req, res) => {
-      const indexFile = path.join(distPath, 'index.html');
-      if (fs.existsSync(indexFile)) {
-        res.setHeader('Cache-Control', 'no-cache');
-        res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
-        res.sendFile(indexFile);
-      } else {
-        res.status(404).send('Build output not found.');
+
+    app.use(async (req, res, next) => {
+      if (!isHtmlPageRequest(req)) {
+        next();
+        return;
+      }
+      try {
+        const indexPath = path.resolve(APP_ROOT, 'index.html');
+        const template = fs.readFileSync(indexPath, 'utf-8');
+        const [transformed, socialMeta] = await Promise.all([
+          vite.transformIndexHtml(req.originalUrl, template),
+          resolveRequestSocialMeta(req),
+        ]);
+        const finalHtml = injectSocialMetaIntoHtml(transformed, socialMeta);
+        res
+          .status(200)
+          .set({
+            'Content-Type': 'text/html; charset=utf-8',
+            'Cache-Control': 'no-cache',
+            'Cross-Origin-Opener-Policy': 'same-origin-allow-popups',
+          })
+          .end(finalHtml);
+      } catch (err) {
+        vite.ssrFixStacktrace(err as Error);
+        next(err);
       }
     });
+
+    app.use(vite.middlewares);
+  } else {
+    registerProductionSpaHandler(app);
   }
 
   if (typeof PORT === 'number') {
@@ -1482,4 +2004,10 @@ async function startServer() {
   }
 }
 
-startServer();
+if (process.env.VERCEL) {
+  registerProductionSpaHandler(app);
+} else {
+  startServer();
+}
+
+export default app;

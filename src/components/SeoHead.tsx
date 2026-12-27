@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { usePortal } from '../context/PortalContext';
+import { resolvePublicImageUrl, resolvePublicOrigin } from '../lib/publicUrl';
 
 interface SeoHeadProps {
   title?: string;
@@ -45,12 +46,13 @@ export function SeoHead({
   const brand = lang === 'bn' ? settings.brandNameBn : settings.brandNameEn;
   const finalTitle = title ? `${title} | ${brand}` : settings.seoTitleDefault || brand;
   const finalDesc = description || settings.seoDescriptionDefault || '';
-  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const origin = resolvePublicOrigin();
   const canonicalUrl = canonicalPath
     ? `${origin}${canonicalPath}`
     : typeof window !== 'undefined'
-    ? window.location.origin + window.location.pathname
-    : '';
+    ? `${origin}${window.location.pathname}`
+    : origin;
+  const resolvedImageUrl = resolvePublicImageUrl(image || settings.logoUrl, true);
 
   useEffect(() => {
     document.title = finalTitle;
@@ -63,7 +65,11 @@ export function SeoHead({
     upsertMeta('property', 'og:type', type);
     upsertMeta('property', 'og:site_name', brand);
     if (canonicalUrl) upsertMeta('property', 'og:url', canonicalUrl);
-    if (image) upsertMeta('property', 'og:image', image.startsWith('http') ? image : `${origin}${image}`);
+    if (resolvedImageUrl) {
+      upsertMeta('property', 'og:image', resolvedImageUrl);
+      upsertMeta('property', 'og:image:secure_url', resolvedImageUrl);
+      upsertMeta('name', 'twitter:image', resolvedImageUrl);
+    }
 
     upsertMeta('name', 'twitter:card', 'summary_large_image');
     upsertMeta('name', 'twitter:title', finalTitle);
@@ -108,7 +114,7 @@ export function SeoHead({
     type,
     brand,
     canonicalUrl,
-    image,
+    resolvedImageUrl,
     origin,
     publishedTime,
     modifiedTime,

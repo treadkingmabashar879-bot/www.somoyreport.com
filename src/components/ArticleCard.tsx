@@ -98,6 +98,7 @@ export function ArticleCard({
         </button>
         <ArticleShareBar
           slug={article.slug}
+          articleId={article.id}
           headline={headline}
           summary={summary}
           variant="card"
@@ -135,6 +136,7 @@ export function ArticleCard({
         </button>
         <ArticleShareBar
           slug={article.slug}
+          articleId={article.id}
           headline={headline}
           summary={summary}
           variant="card"
@@ -187,6 +189,7 @@ export function ArticleCard({
         )}
         <ArticleShareBar
           slug={article.slug}
+          articleId={article.id}
           headline={headline}
           summary={summary}
           variant="card"
@@ -230,6 +233,7 @@ export function ArticleCard({
       </button>
       <ArticleShareBar
         slug={article.slug}
+        articleId={article.id}
         headline={headline}
         summary={summary}
         variant="card"

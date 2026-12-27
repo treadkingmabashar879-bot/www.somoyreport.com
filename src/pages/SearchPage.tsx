@@ -539,6 +539,7 @@ export function SearchPage({ initialQuery, initialTag, onNavigate }: SearchPageP
                       </button>
                       <ArticleShareBar
                         slug={item.slug}
+                        articleId={item.id}
                         headline={itemHeadline}
                         summary={itemSummary}
                         variant="card"

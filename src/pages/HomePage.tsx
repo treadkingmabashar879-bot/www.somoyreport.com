@@ -337,6 +337,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
 
                       <ArticleShareBar
                         slug={heroArticle.slug}
+                        articleId={heroArticle.id}
                         headline={heroHeadline}
                         summary={heroSummary}
                         variant="card"
@@ -400,6 +401,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
                             </button>
                             <ArticleShareBar
                               slug={item.slug}
+                              articleId={item.id}
                               headline={getArticleHeadline(item, lang)}
                               variant="minimal"
                             />
@@ -635,6 +637,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
                           )}
                           <ArticleShareBar
                             slug={item.slug}
+                            articleId={item.id}
                             headline={getArticleHeadline(item, lang)}
                             summary={videoSummary}
                             variant="card"
@@ -695,6 +698,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
                           </button>
                           <ArticleShareBar
                             slug={item.slug}
+                            articleId={item.id}
                             headline={galleryHeadline}
                             summary={gallerySummary}
                             variant="card"
@@ -735,6 +739,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
                           </button>
                           <ArticleShareBar
                             slug={item.slug}
+                            articleId={item.id}
                             headline={getArticleHeadline(item, lang)}
                             variant="card"
                             className="mt-1 pt-2"

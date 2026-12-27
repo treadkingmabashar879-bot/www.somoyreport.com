@@ -206,6 +206,7 @@ export function EditorialFeedShowcase({
 
                     <ArticleShareBar
                       slug={item.slug}
+                      articleId={item.id}
                       headline={headline}
                       summary={summary}
                       variant="card"
@@ -269,6 +270,7 @@ export function EditorialFeedShowcase({
 
                     <ArticleShareBar
                       slug={item.slug}
+                      articleId={item.id}
                       headline={headline}
                       summary={summary}
                       variant="card"
@@ -320,6 +322,7 @@ export function EditorialFeedShowcase({
 
                   <ArticleShareBar
                     slug={spotlightLead.slug}
+                    articleId={spotlightLead.id}
                     headline={getArticleHeadline(spotlightLead, lang)}
                     summary={getArticleSummary(spotlightLead, lang)}
                     variant="card"
@@ -388,6 +391,7 @@ export function EditorialFeedShowcase({
 
                     <ArticleShareBar
                       slug={item.slug}
+                      articleId={item.id}
                       headline={headline}
                       summary={summary}
                       variant="card"
@@ -446,6 +450,7 @@ export function EditorialFeedShowcase({
 
                     <ArticleShareBar
                       slug={item.slug}
+                      articleId={item.id}
                       headline={headline}
                       summary={summary}
                       variant="card"

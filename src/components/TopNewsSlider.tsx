@@ -472,6 +472,7 @@ export function TopNewsSlider({ articles, onNavigate }: TopNewsSliderProps) {
 
             <ArticleShareBar
               slug={activeSlide.slug}
+              articleId={activeSlide.id}
               headline={activeHeadline}
               summary={activeSummary}
               variant="minimal"
@@ -713,6 +714,7 @@ export function TopNewsSlider({ articles, onNavigate }: TopNewsSliderProps) {
                 <div className="flex items-center gap-0.5 shrink-0">
                   <ArticleShareBar
                     slug={slide.slug}
+                    articleId={slide.id}
                     headline={slideHeadline}
                     summary={getArticleSummary(slide, lang)}
                     variant="minimal"

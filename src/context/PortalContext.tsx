@@ -21,10 +21,10 @@ import {
 } from 'firebase/firestore';
 import {
   auth,
-  BOOTSTRAPPED_SUPER_ADMIN_EMAIL,
   db,
   googleProvider,
   handleFirestoreError,
+  isBootstrappedSuperAdminEmail,
   OperationType,
 } from '../lib/firebase';
 import { mergeWithStandardCategories } from '../lib/categories';
@@ -117,7 +117,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     const userRef = doc(db, 'users', firebaseUser.uid);
     const email = firebaseUser.email || '';
     const isBootstrapAdmin =
-      email.toLowerCase() === BOOTSTRAPPED_SUPER_ADMIN_EMAIL.toLowerCase() &&
+      isBootstrappedSuperAdminEmail(email) &&
       firebaseUser.emailVerified;
 
     try {
@@ -331,7 +331,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
 
   const role = portalUser?.role;
   const isSuperAdmin =
-    Boolean(user?.emailVerified && user.email?.toLowerCase() === BOOTSTRAPPED_SUPER_ADMIN_EMAIL) ||
+    Boolean(user?.emailVerified && isBootstrappedSuperAdminEmail(user.email)) ||
     role === 'super_admin';
   const isAdmin = isSuperAdmin || role === 'editor' || role === 'news_manager';
   const isStaff = isAdmin || role === 'author' || role === 'reporter';

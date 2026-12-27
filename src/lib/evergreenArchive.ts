@@ -272,6 +272,46 @@ export async function getLocalArchivedArticleBySlug(slug: string): Promise<Artic
   return null;
 }
 
+export async function getLocalArchivedArticleById(articleId: string): Promise<Article | null> {
+  const cleanId = (articleId || '').trim();
+  if (!cleanId) return null;
+  const database = await openArchiveDb();
+  if (database) {
+    const found = await new Promise<Article | null>((resolve) => {
+      try {
+        const tx = database.transaction(STORE_ARTICLES, 'readonly');
+        const req = tx.objectStore(STORE_ARTICLES).get(cleanId);
+        req.onsuccess = () => {
+          database.close();
+          const item = req.result as SerializedArticleRecord | undefined;
+          resolve(item ? hydrateArchivedArticle(item) : null);
+        };
+        req.onerror = () => {
+          database.close();
+          resolve(null);
+        };
+      } catch {
+        database.close();
+        resolve(null);
+      }
+    });
+    if (found) return found;
+  }
+
+  try {
+    const resp = await fetch(`/api/archive/articles?id=${encodeURIComponent(cleanId)}`);
+    if (resp.ok) {
+      const json = (await resp.json()) as { articles?: SerializedArticleRecord[] };
+      if (json.articles?.[0]) {
+        return hydrateArchivedArticle(json.articles[0]);
+      }
+    }
+  } catch {
+    // ignore offline/static mode
+  }
+  return null;
+}
+
 export async function fetchServerArchiveMirror(params?: {
   keyword?: string;
   category?: string;

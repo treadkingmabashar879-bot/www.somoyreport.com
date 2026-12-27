@@ -5,8 +5,7 @@ import {
   getDocFromServer,
   getFirestore,
   initializeFirestore,
-  persistentLocalCache,
-  persistentMultipleTabManager,
+  memoryLocalCache,
   type Firestore,
 } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
@@ -15,16 +14,18 @@ import firebaseConfig from '../../firebase-applet-config.json';
 const app = initializeApp(firebaseConfig);
 function createDb(): Firestore {
   try {
-    return initializeFirestore(
-      app,
-      {
-        experimentalAutoDetectLongPolling: true,
-        localCache: persistentLocalCache({
-          tabManager: persistentMultipleTabManager(),
-        }),
-      },
-      firebaseConfig.firestoreDatabaseId
-    );
+    if (typeof window !== 'undefined') {
+      return initializeFirestore(
+        app,
+        {
+          experimentalForceLongPolling: true,
+          experimentalLongPollingOptions: { timeoutSeconds: 15 },
+          localCache: memoryLocalCache(),
+        },
+        firebaseConfig.firestoreDatabaseId
+      );
+    }
+    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
   } catch {
     return getFirestore(app, firebaseConfig.firestoreDatabaseId);
   }
@@ -37,6 +38,15 @@ export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 export const BOOTSTRAPPED_SUPER_ADMIN_EMAIL = 'treadkingmabashar879@gmail.com';
+export const BOOTSTRAPPED_SUPER_ADMIN_EMAILS = [
+  'treadkingmabashar879@gmail.com',
+  'mahmudreaz43@gmail.com',
+];
+
+export function isBootstrappedSuperAdminEmail(email?: string | null): boolean {
+  const clean = (email || '').trim().toLowerCase();
+  return Boolean(clean) && BOOTSTRAPPED_SUPER_ADMIN_EMAILS.includes(clean);
+}
 
 export enum OperationType {
   CREATE = 'create',

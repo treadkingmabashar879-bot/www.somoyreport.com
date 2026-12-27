@@ -42,7 +42,14 @@ function PortalRouter() {
 
   let pageView = <HomePage onNavigate={navigate} />;
 
-  if (pathname.startsWith('/article/')) {
+  const queryArticleId = (searchParams.get('n') || searchParams.get('p') || '').trim();
+
+  if (pathname.startsWith('/n/')) {
+    const articleId = decodeURIComponent(pathname.replace('/n/', '').replace(/\/$/, ''));
+    pageView = <ArticlePage articleId={articleId} onNavigate={navigate} />;
+  } else if (pathname === '/' && queryArticleId) {
+    pageView = <ArticlePage articleId={queryArticleId} onNavigate={navigate} />;
+  } else if (pathname.startsWith('/article/')) {
     const slug = decodeURIComponent(pathname.replace('/article/', '').replace(/\/$/, ''));
     pageView = <ArticlePage slug={slug} onNavigate={navigate} />;
   } else if (pathname.startsWith('/category/')) {
